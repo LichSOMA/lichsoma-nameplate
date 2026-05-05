@@ -28,7 +28,7 @@
 
     "url": "https://github.com/LichSOMA/lichsoma-nameplate",
     "manifest": "https://github.com/LichSOMA/lichsoma-nameplate/releases/latest/download/module.json",
-    "download": "https://github.com/LichSOMA/lichsoma-nameplate/releases/download/1.0.0/lichsoma-nameplate.zip",
+    "download": "https://github.com/LichSOMA/lichsoma-nameplate/releases/download/2.0.0/lichsoma-nameplate.zip",
     "license": "https://github.com/LichSOMA/lichsoma-nameplate/blob/main/LICENSE.md",
     "readme": "https://github.com/LichSOMA/lichsoma-nameplate/blob/main/README.md"
 }
