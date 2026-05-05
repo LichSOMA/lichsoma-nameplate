@@ -1,0 +1,39 @@
+{
+  "LICHSOMA_NAMEPLATE.Font.Default": "기본 폰트",
+
+  "LICHSOMA_NAMEPLATE.Settings.Font.Name": "이름표 폰트",
+  "LICHSOMA_NAMEPLATE.Settings.Font.Hint": "토큰 이름표에 사용할 폰트를 선택하세요.",
+  "LICHSOMA_NAMEPLATE.Settings.FontSize.Name": "이름표 폰트 크기",
+  "LICHSOMA_NAMEPLATE.Settings.FontSize.Hint": "토큰 이름표의 폰트 크기를 조정합니다.",
+  "LICHSOMA_NAMEPLATE.Settings.LineBreak.Name": "이름표 자동 개행",
+  "LICHSOMA_NAMEPLATE.Settings.LineBreak.Hint": "이름을 공백(단어) 단위로 줄바꿈하여 여러 줄로 표시합니다.",
+  "LICHSOMA_NAMEPLATE.Settings.AlwaysOnTop.Name": "이름표를 항상 최상단에 표시",
+  "LICHSOMA_NAMEPLATE.Settings.AlwaysOnTop.Hint": "다른 토큰에 가려지지 않도록 이름표를 캔버스 상단 레이어로 분리해 표시합니다.",
+
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font100.Name": "DX3rd 폰트(침식률 100% 이상)",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font160.Name": "DX3rd 폰트(침식률 160% 이상)",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font220.Name": "DX3rd 폰트(침식률 220% 이상)",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font100.Hint": "침식률이 100% 이상일 때 사용할 폰트입니다.",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font160.Hint": "침식률이 160% 이상일 때 사용할 폰트입니다.",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font220.Hint": "침식률이 220% 이상일 때 사용할 폰트입니다.",
+
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Name": "DX3rd 코드네임 표시",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Hint": "액터의 system.codeName이 비어있지 않으면 \"코드네임\"을 이름 위에 표시합니다.",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Choice.None": "표시 안 함",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Choice.Always": "항상 표시",
+  "LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Choice.Combat": "전투 중에 표시",
+
+  "LICHSOMA_NAMEPLATE.Log.FontChoicesUpdateFailed": "LichSOMA Nameplate | 폰트 선택 옵션 업데이트 실패:",
+  "LICHSOMA_NAMEPLATE.Log.FontListFetchFailed": "LichSOMA Nameplate | 폰트 목록 가져오기 실패:",
+  "LICHSOMA_NAMEPLATE.Log.TokenClassNotFound": "LichSOMA Nameplate | Token 클래스를 찾을 수 없음",
+  "LICHSOMA_NAMEPLATE.Log.NameplatePatchTargetNotFound": "LichSOMA Nameplate | 네임플레이트 관련 패치 대상 메서드를 찾을 수 없음",
+  "LICHSOMA_NAMEPLATE.Log.NameplatePatchFailed": "LichSOMA Nameplate | 네임플레이트 생성 패치 실패:",
+  "LICHSOMA_NAMEPLATE.Log.TokenNameplateUpdateFailed": "LichSOMA Nameplate | 토큰 이름표 업데이트 실패:",
+  "LICHSOMA_NAMEPLATE.Log.OverlayContainerCreateFailed": "LichSOMA Nameplate | 오버레이 컨테이너 생성 실패:",
+  "LICHSOMA_NAMEPLATE.Log.OverlayTickerStartFailed": "LichSOMA Nameplate | 오버레이 ticker 시작 실패:",
+  "LICHSOMA_NAMEPLATE.Log.StyleApplyFailed": "LichSOMA Nameplate | 스타일 적용 실패:",
+  "LICHSOMA_NAMEPLATE.Log.NameplateStyleApplyFailed": "LichSOMA Nameplate | 이름표 스타일 적용 실패:",
+  "LICHSOMA_NAMEPLATE.Log.CssOverrideFailed": "LichSOMA Nameplate | CSS 오버라이드 실패:",
+  "LICHSOMA_NAMEPLATE.Log.TokenNameTextUpdateFailed": "LichSOMA Nameplate | 토큰 이름 텍스트 업데이트 실패:",
+  "LICHSOMA_NAMEPLATE.Log.DomStyleApplyFailed": "LichSOMA Nameplate | DOM 스타일 적용 실패:"
+}

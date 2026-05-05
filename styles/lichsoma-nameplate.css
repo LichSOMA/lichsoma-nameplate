@@ -1,0 +1,116 @@
+/**
+ * LichSOMA Nameplate Styles
+ * 토큰 이름표 스타일링을 위한 CSS
+ */
+
+/* FoundryVTT 토큰 이름표 전역 스타일 - 더 강력한 셀렉터 */
+#canvas .token .nameplate,
+.token .nameplate,
+#board .token .nameplate,
+[nameplate] {
+  text-align: center !important;
+  font-weight: bold !important;
+  line-height: 1.2rem !important;
+  overflow: visible !important;
+}
+
+/* 토큰 이름표 텍스트 스타일 - PIXI SVG 요소 대상 */
+.token .nameplate text,
+#canvas .token .nameplate text,
+#board .token .nameplate text,
+.token .nameplate .text,
+[nameplate] text {
+  text-align: center !important;
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
+
+/* 개행이 포함된 이름표 처리 */
+.token .nameplate tspan,
+#canvas .token .nameplate tspan,
+.token .nameplate .text br {
+  display: block !important;
+  line-height: 1.2rem !important;
+  dominant-baseline: central !important;
+}
+
+/* FoundryVTT 기본 이름표 스타일 오버라이드 */
+.token .nameplate.rotated text,
+.token.nameplate.rotated text,
+.token .nameplate.rotated .text {
+  text-align: center !important;
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
+
+/* 캔버스 레이어의 이름표 스타일 */
+#canvas .nameplate,
+.nameplate,
+[nameplate] {
+  text-align: center !important;
+}
+
+/* PIXI 텍스트 스타일을 위한 추가 클래스 */
+.lichsoma-nameplate-custom,
+#canvas .lichsoma-nameplate-custom {
+  text-align: center !important;
+  font-weight: bold !important;
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
+
+/* 반응형 폰트 크기 조정 */
+.token .nameplate,
+#canvas .token .nameplate,
+[nameplate] {
+  min-width: fit-content !important;
+  max-width: none !important;
+}
+
+/* 긴 이름 처리를 위한 스타일 */
+.token .nameplate text.multi-line,
+#canvas .token .nameplate text.multi-line,
+.token .nameplate .multi-line {
+  text-align: center !important;
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
+
+/* 호버 상태에서도 중앙 정렬 유지 */
+.token:hover .nameplate,
+#canvas .token:hover .nameplate,
+.token:hover [nameplate] {
+  text-align: center !important;
+}
+
+/* SVG 텍스트 요소 스타일 */
+#canvas .token .nameplate svg,
+.token .nameplate svg {
+  overflow: visible !important;
+}
+
+#canvas .token .nameplate svg text,
+.token .nameplate svg text {
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
+
+/* 다중 행 텍스트 처리 */
+.token .nameplate.text-multiline,
+#canvas .token .nameplate text-multiline {
+  white-space: pre-line !important;
+  line-height: 1.2rem !important;
+}
+
+/* 동적 CSS 클래스로 생성되는 스타일 강화 */
+.token[data-token-id] .nameplate text,
+#canvas .token[data-token-id] .nameplate text {
+  text-anchor: middle !important;
+  dominant-baseline: central !important;
+  line-height: 1.2rem !important;
+}
