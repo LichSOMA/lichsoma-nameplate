@@ -1,13 +1,13 @@
 {
   "LICHSOMA_NAMEPLATE.Font.Default": "기본 폰트",
 
-  "LICHSOMA_NAMEPLATE.Settings.Font.Name": "이름표 폰트",
+  "LICHSOMA_NAMEPLATE.Settings.Font.Name": "네임 플레이트 폰트",
   "LICHSOMA_NAMEPLATE.Settings.Font.Hint": "토큰 이름표에 사용할 폰트를 선택하세요.",
-  "LICHSOMA_NAMEPLATE.Settings.FontSize.Name": "이름표 폰트 크기",
+  "LICHSOMA_NAMEPLATE.Settings.FontSize.Name": "네임 플레이트 폰트 크기",
   "LICHSOMA_NAMEPLATE.Settings.FontSize.Hint": "토큰 이름표의 폰트 크기를 조정합니다.",
-  "LICHSOMA_NAMEPLATE.Settings.LineBreak.Name": "이름표 자동 개행",
+  "LICHSOMA_NAMEPLATE.Settings.LineBreak.Name": "네임 플레이트 자동 개행",
   "LICHSOMA_NAMEPLATE.Settings.LineBreak.Hint": "이름을 공백(단어) 단위로 줄바꿈하여 여러 줄로 표시합니다.",
-  "LICHSOMA_NAMEPLATE.Settings.AlwaysOnTop.Name": "이름표를 항상 최상단에 표시",
+  "LICHSOMA_NAMEPLATE.Settings.AlwaysOnTop.Name": "네임 플레이트 항상 토큰 위에 표시",
   "LICHSOMA_NAMEPLATE.Settings.AlwaysOnTop.Hint": "다른 토큰에 가려지지 않도록 이름표를 캔버스 상단 레이어로 분리해 표시합니다.",
 
   "LICHSOMA_NAMEPLATE.Settings.DX3rd.Font100.Name": "DX3rd 폰트(침식률 100% 이상)",

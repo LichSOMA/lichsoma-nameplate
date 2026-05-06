@@ -8,7 +8,8 @@ class NameplateManager {
   static _fontChoicesUpdated = false;
   static _patchedNameplateMethod = null;
   static _nameplateOverlay = null;
-  static _overlayByTokenId = new Map();
+  // alwaysOnTop 동작: 원본 nameplate는 토큰에 두고, 오버레이에 복제 텍스트를 유지
+  static _overlayTextByTokenId = new Map(); // tokenId -> PIXI.Text
   static _overlayTickerFn = null;
 
   /**
@@ -679,21 +680,24 @@ class NameplateManager {
   }
 
   /**
-   * 이름표를 최상단 레이어(인터페이스)로 분리 표시하기 위한 컨테이너 확보
+   * 이름표를 최상단으로 분리 표시하기 위한 컨테이너 확보
+   * - 토큰 이동/줌/팬에 좌표가 안정적으로 따라오려면 canvas.stage(캔버스 변환을 공유) 쪽에 붙이는 편이 안전하다.
    */
   static ensureOverlayContainer() {
     try {
-      if (!canvas?.interface) return null;
+      const parent = canvas?.stage;
+      if (!parent) return null;
       if (this._nameplateOverlay && !this._nameplateOverlay.destroyed) return this._nameplateOverlay;
 
       const c = new PIXI.Container();
       c.name = "lichsoma-nameplate-overlay";
       c.sortableChildren = true;
       c.zIndex = 999999;
+      c.eventMode = "none";
 
-      // interface 레이어가 sortableChildren=false 인 경우 대비
-      canvas.interface.sortableChildren = true;
-      canvas.interface.addChild(c);
+      // stage가 sortableChildren=false 인 경우 대비
+      parent.sortableChildren = true;
+      parent.addChild(c);
       this._nameplateOverlay = c;
 
       // 매 프레임 오버레이 위치 갱신(이동/드래그 시 잔상 방지)
@@ -718,10 +722,10 @@ class NameplateManager {
 
           // 현재 캔버스에 없는 토큰은 정리
           const alive = new Set(canvas.tokens.placeables.map(t => t?.id).filter(Boolean));
-          for (const [tokenId, np] of this._overlayByTokenId.entries()) {
-            if (!alive.has(tokenId) || np?.destroyed) {
-              try { np?.parent?.removeChild(np); } catch (_) {}
-              this._overlayByTokenId.delete(tokenId);
+          for (const [tokenId, txt] of this._overlayTextByTokenId.entries()) {
+            if (!alive.has(tokenId) || txt?.destroyed) {
+              try { txt?.parent?.removeChild(txt); } catch (_) {}
+              this._overlayTextByTokenId.delete(tokenId);
             }
           }
 
@@ -740,7 +744,7 @@ class NameplateManager {
   }
 
   /**
-   * 이름표를 오버레이 컨테이너로 옮기고(필요시), 현재 위치에 맞게 좌표를 갱신한다.
+   * alwaysOnTop: 오버레이 복제 텍스트의 좌표를 토큰에 맞춰 갱신한다.
    */
   static placeNameplateOnTop(token) {
     try {
@@ -750,38 +754,27 @@ class NameplateManager {
       const overlay = this.ensureOverlayContainer();
       if (!overlay) return;
 
+      const tokenId = token.id;
+      const txt = this._overlayTextByTokenId.get(tokenId);
+      if (!txt) return;
+
       const np = token?.nameplate;
       if (!np) return;
 
-      const tokenId = token.id;
-
-      // 토큰별로 오버레이에 올린 nameplate를 추적해서, 교체 시 이전 것을 제거(잔상 방지)
-      const existing = this._overlayByTokenId.get(tokenId);
-      if (existing && existing !== np) {
-        try { existing.parent?.removeChild(existing); } catch (_) {}
-        this._overlayByTokenId.delete(tokenId);
-        delete token.__lichsomaNameplateOffset;
-        delete token.__lichsomaOverlayZeroDefer;
-      }
-
       // 오프셋(토큰 로컬 좌표의 nameplate 위치)을 저장해두고, 이후엔 token 기준으로 전역좌표를 계산한다.
-      // (오버레이로 옮기면 더 이상 부모-자식으로 따라오지 않기 때문)
       const dataKey = "__lichsomaNameplateOffset";
       const deferKey = "__lichsomaOverlayZeroDefer";
 
-      // 아직 토큰 아래에 붙어 있을 때는 매번 최신 position으로 갱신 (신규 토큰 첫 프레임은 (0,0)일 수 있음)
-      if (np.parent !== overlay) {
-        const ox = np.position?.x ?? 0;
-        const oy = np.position?.y ?? 0;
-        token[dataKey] = { x: ox, y: oy };
-        // 레이아웃 전에 (0,0)으로 잠기면 토큰 좌상단(원점)에 붙어 보임 → 몇 프레임 기다렸다가 올림
-        if (ox === 0 && oy === 0) {
-          const n = (token[deferKey] ?? 0) + 1;
-          token[deferKey] = n;
-          if (n < 20) return;
-        } else {
-          token[deferKey] = 0;
-        }
+      // 매번 최신 nameplate.position으로 갱신 (신규 토큰 첫 프레임은 (0,0)일 수 있음)
+      const ox = np.position?.x ?? 0;
+      const oy = np.position?.y ?? 0;
+      token[dataKey] = { x: ox, y: oy };
+      if (ox === 0 && oy === 0) {
+        const n = (token[deferKey] ?? 0) + 1;
+        token[deferKey] = n;
+        if (n < 20) return;
+      } else {
+        token[deferKey] = 0;
       }
 
       const offset = token[dataKey];
@@ -791,17 +784,52 @@ class NameplateManager {
       const global = token.toGlobal?.(new PIXI.Point(offset.x, offset.y));
       if (!global) return;
 
-      if (np.parent !== overlay) overlay.addChild(np);
-      this._overlayByTokenId.set(tokenId, np);
+      if (txt.parent !== overlay) overlay.addChild(txt);
 
       const local = overlay.toLocal(global);
-      np.position.set(local.x, local.y);
-      np.zIndex = 999999;
-      np.visible = token.visible;
-      np.alpha = token.alpha ?? 1;
+      txt.position.set(local.x, local.y);
+      txt.zIndex = 999999;
+      txt.visible = token.visible;
+      txt.alpha = token.alpha ?? 1;
     } catch (e) {
       // noop
     }
+  }
+
+  static _syncOverlayText(token, processedText, textStyle) {
+    try {
+      const enabled = game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop");
+      if (!enabled) return;
+
+      const overlay = this.ensureOverlayContainer();
+      if (!overlay) return;
+
+      const tokenId = token?.id;
+      if (!tokenId) return;
+
+      // 원본 nameplate는 토큰에 두고 숨김 (Foundry 내부 갱신과 충돌 방지)
+      if (token?.nameplate) {
+        token.nameplate.renderable = false;
+        token.nameplate.visible = false;
+      }
+
+      let txt = this._overlayTextByTokenId.get(tokenId);
+      if (!txt || txt.destroyed) {
+        txt = new PIXI.Text("", textStyle);
+        if (txt.anchor?.set) txt.anchor.set(0.5);
+        txt.zIndex = 999999;
+        txt.eventMode = "none";
+        overlay.addChild(txt);
+        this._overlayTextByTokenId.set(tokenId, txt);
+      }
+
+      // 스타일/텍스트 동기화
+      if (textStyle) txt.style = textStyle;
+      txt.text = String(processedText ?? '').replace(/<br>/g, '\n');
+
+      // 위치 갱신
+      this.placeNameplateOnTop(token);
+    } catch (_) {}
   }
 
   /**
@@ -917,16 +945,18 @@ class NameplateManager {
           if (typeof textObject.text === 'string' || textObject.text === undefined) {
             textObject.text = processedText;
           }
-          if (typeof textObject.updateText === "function") {
-            textObject.updateText(true);
-          }
+          // PIXI 내부 TextMetrics 캔버스가 준비되지 않은 타이밍에 updateText(true)를 호출하면
+          // getContext null로 예외가 날 수 있어, 강제 호출은 피하고 다음 렌더에서 갱신되게 둔다.
+          if (textObject.dirty !== undefined) textObject.dirty = true;
+
+          // alwaysOnTop: 오버레이 복제 텍스트에 동일한 내용/스타일 반영
+          this._syncOverlayText(token, processedName, newStyle);
         } catch (styleError) {
           console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.StyleApplyFailed"), styleError);
         }
       }
 
-      // 다른 토큰에 가려지지 않도록 최상단에 배치(선택)
-      this.placeNameplateOnTop(token);
+      // alwaysOnTop를 켰다면 placeNameplateOnTop는 ticker에서 계속 호출됨
 
     } catch (error) {
       console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.NameplateStyleApplyFailed"), error, token);
