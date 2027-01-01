@@ -3,14 +3,311 @@
  * 토큰의 이름표 폰트와 크기를 변경하고 긴 이름을 개행 처리하는 모듈입니다.
  */
 
+function stripWebfontCssComments(cssText) {
+  return String(cssText ?? "").replace(/\/\*[\s\S]*?\*\//g, " ");
+}
+
+function extractPreferredWebfontBlock(cssText) {
+  const css = stripWebfontCssComments(cssText);
+  const marker = css.match(/\.(?:lichsoma-webfont-settings|lichsoma-webfont-family-marker)\s*\{([\s\S]*?)\}/i);
+  return marker?.[1] || "";
+}
+
+function extractWebfontDeclaration(cssText, propertyName) {
+  const css = stripWebfontCssComments(cssText);
+  const escaped = String(propertyName).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`${escaped}\\s*:\\s*([^;}{]+)`, "i");
+  const preferred = extractPreferredWebfontBlock(css);
+  const match = (preferred && preferred.match(pattern)) || css.match(pattern);
+  return String(match?.[1] ?? "").replace(/\s*!important\s*$/i, "").trim();
+}
+
+function normalizeWebfontFamily(value) {
+  let text = String(value ?? "").split(",")[0]?.trim() ?? "";
+  while (text.length >= 2) {
+    const first = text[0];
+    const last = text[text.length - 1];
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) text = text.slice(1, -1).trim();
+    else break;
+  }
+  return text;
+}
+
+function quoteWebfontFamily(value) {
+  const family = normalizeWebfontFamily(value);
+  return family ? `"${family.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : "";
+}
+
+function normalizeWebfontWeight(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  if (/^(?:normal|bold|bolder|lighter)$/i.test(text)) return text.toLowerCase();
+  if (/^var\(.+\)$/i.test(text)) return text;
+  if (/^\d{1,4}$/.test(text)) {
+    const numeric = Number(text);
+    return numeric >= 1 && numeric <= 1000 ? String(numeric) : "";
+  }
+  return "";
+}
+
+function normalizeWebfontStyle(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return "";
+  if (/^(?:normal|italic)$/i.test(text)) return text.toLowerCase();
+  if (/^oblique(?:\s+-?(?:\d+(?:\.\d+)?|\.\d+)(?:deg|grad|rad|turn))?$/i.test(text)) return text;
+  if (/^var\(.+\)$/i.test(text)) return text;
+  return "";
+}
+
+function normalizeWebfontVariationSettings(value) {
+  const text = String(value ?? "").trim();
+  if (!text || /[{};]/.test(text)) return "";
+  return text;
+}
+
+function extractWebfontPresentation(cssText) {
+  return {
+    family: normalizeWebfontFamily(extractWebfontDeclaration(cssText, "font-family")),
+    weight: normalizeWebfontWeight(extractWebfontDeclaration(cssText, "font-weight")),
+    style: normalizeWebfontStyle(extractWebfontDeclaration(cssText, "font-style")),
+    variationSettings: normalizeWebfontVariationSettings(extractWebfontDeclaration(cssText, "font-variation-settings"))
+  };
+}
+
+function buildNameplateWebfontPresentationCSS(profile) {
+  const declarations = [];
+  if (profile?.family) declarations.push(`font-family: ${quoteWebfontFamily(profile.family)} !important;`);
+  if (profile?.weight) declarations.push(`font-weight: ${profile.weight} !important;`);
+  if (profile?.style) declarations.push(`font-style: ${profile.style} !important;`);
+  if (profile?.variationSettings) declarations.push(`font-variation-settings: ${profile.variationSettings} !important;`);
+  if (!declarations.length) return "";
+
+  return `#canvas .token .nameplate,
+.token .nameplate,
+#board .token .nameplate,
+[nameplate],
+.token .nameplate text,
+#canvas .token .nameplate text,
+#board .token .nameplate text,
+[nameplate] text,
+.lichsoma-nameplate-custom {
+  ${declarations.join("\n  ")}
+}`;
+}
+
+class LichsomaNameplateWebfontCSSEditor extends foundry.applications.api.ApplicationV2 {
+  static MODULE_ID = "lichsoma-nameplate";
+
+  static DEFAULT_OPTIONS = {
+    id: "lichsoma-nameplate-webfont-css-editor",
+    classes: ["lichsoma-nameplate-css-editor"],
+    tag: "div",
+    window: {
+      frame: true,
+      positioned: true,
+      title: "LICHSOMA_NAMEPLATE.Settings.WebfontCSS.Title",
+      resizable: true,
+      minimizable: false
+    },
+    position: {
+      width: 800,
+      height: 600
+    }
+  };
+
+  editor = null;
+  _resizeObserver = null;
+
+  async _prepareContext(_options) {
+    return {
+      css: game.settings.get(this.constructor.MODULE_ID, "nameplateWebfontCSS") || "",
+      label: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.WebfontCSS.CSSLabel"),
+      save: game.i18n.localize("LICHSOMA_NAMEPLATE.Common.Save"),
+      cancel: game.i18n.localize("LICHSOMA_NAMEPLATE.Common.Cancel")
+    };
+  }
+
+  async _renderHTML(context, _options) {
+    const form = document.createElement("form");
+    form.classList.add("lichsoma-nameplate-css-editor-form");
+    form.innerHTML = `
+      <div class="form-group lichsoma-nameplate-css-editor-main">
+        <label>${context.label}</label>
+        <textarea name="css" rows="20" spellcheck="false"></textarea>
+      </div>
+      <div class="form-group lichsoma-nameplate-css-editor-actions">
+        <button type="button" class="save-css">${context.save}</button>
+        <button type="button" class="cancel-css">${context.cancel}</button>
+      </div>
+    `;
+    const textarea = form.querySelector('textarea[name="css"]');
+    if (textarea) textarea.value = context.css ?? "";
+    return form;
+  }
+
+  _replaceHTML(result, content, _options) {
+    content.replaceChildren(result);
+  }
+
+  async _onFirstRender(_context, _options) {
+    const form = this.element.querySelector("form.lichsoma-nameplate-css-editor-form");
+    const textarea = form?.querySelector('textarea[name="css"]');
+    if (!form || !textarea) return;
+
+    const CodeMirrorClass = window.CodeMirror || CONFIG.CM?.CodeMirror;
+    if (CodeMirrorClass) {
+      const editor = CodeMirrorClass.fromTextArea(textarea, {
+        mode: "css",
+        theme: "foundry",
+        lineNumbers: true,
+        indentUnit: 2,
+        tabSize: 2,
+        lineWrapping: true,
+        autofocus: true,
+        extraKeys: {
+          "Ctrl-S": () => void this._onSave(),
+          "Cmd-S": () => void this._onSave()
+        }
+      });
+      this.editor = editor;
+      this._resizeObserver = new ResizeObserver(() => setTimeout(() => editor.refresh(), 100));
+      this._resizeObserver.observe(this.element);
+    }
+
+    form.querySelector(".save-css")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      void this._onSave();
+    });
+    form.querySelector(".cancel-css")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      void this.close();
+    });
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this._onSave();
+    });
+  }
+
+  async _onClose(_options) {
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
+    if (this.editor) {
+      try {
+        this.editor.toTextArea();
+      } catch (_error) {
+        // no-op
+      }
+      this.editor = null;
+    }
+  }
+
+  async _onSave() {
+    try {
+      const css = this.editor?.getValue?.()
+        ?? this.element.querySelector('textarea[name="css"]')?.value
+        ?? "";
+      await game.settings.set(this.constructor.MODULE_ID, "nameplateWebfontCSS", css);
+      ui.notifications.info(game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.WebfontCSS.Saved"));
+      await this.close();
+    } catch (error) {
+      console.error("LichSOMA Nameplate | Webfont CSS save failed", error);
+      ui.notifications.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.WebfontCSS.SaveFailed"));
+    }
+  }
+}
+
 class NameplateManager {
   static MODULE_ID = "lichsoma-nameplate";
-  static _fontChoicesUpdated = false;
-  static _patchedNameplateMethod = null;
-  static _nameplateOverlay = null;
-  // alwaysOnTop 동작: 원본 nameplate는 토큰에 두고, 오버레이에 복제 텍스트를 유지
-  static _overlayTextByTokenId = new Map(); // tokenId -> PIXI.Text
-  static _overlayTickerFn = null;
+  static WEBFONT_STYLE_ID = "lichsoma-nameplate-webfont-css";
+  static _baseWebfontFamily = "";
+  static _baseWebfontProfile = { family: "", weight: "", style: "", variationSettings: "" };
+  // Keep the original PreciseText under its token. Only postpone draws that
+  // PIXI actually visits during this pass, after all token ERASE operations.
+  static _pass = null;
+  static _labels = new WeakMap();
+  static _styles = new WeakMap();
+  static _fontSettings = null;
+
+  static _restore(target, entry) {
+    if (target.render !== entry.wrapper) return;
+    if (entry.own) target.render = entry.original;
+    else delete target.render;
+  }
+
+  static _detach(token) {
+    const entry = this._labels.get(token);
+    if (!entry) return;
+    entry.detached = true;
+    this._restore(entry.label, entry);
+    this._labels.delete(token);
+  }
+
+  static _resetPass() {
+    const pass = this._pass;
+    if (!pass) return;
+    for (const token of pass.objects.children ?? []) this._detach(token);
+    this._restore(pass.objects, pass);
+    pass.active = false;
+    this._pass = null;
+  }
+
+  static _installPass(objects) {
+    this._resetPass();
+    const pass = { objects, original: objects.render, own: Object.hasOwn(objects, "render"),
+      active: true, renderer: null, queue: [] };
+    pass.wrapper = function(renderer) {
+      // Never carry deferred draws into nested renders, masks or filter targets.
+      const outer = pass.renderer;
+      const defer = pass.active && outer === null && !this.mask && !this.filters?.length;
+      if (!defer) {
+        pass.renderer = false;
+        try { return pass.original.call(this, renderer); }
+        finally { pass.renderer = outer; }
+      }
+      pass.renderer = renderer;
+      try {
+        pass.original.call(this, renderer);
+        pass.renderer = false;
+        for (const entry of pass.queue) {
+          const { token, label } = entry;
+          if (!entry.detached && pass.active && token.parent === objects && label.parent === token &&
+              token.visible && token.renderable && !token.destroyed && !label.destroyed) {
+            entry.original.call(label, renderer);
+          }
+        }
+      } finally {
+        pass.renderer = null;
+        pass.queue.length = 0;
+      }
+    };
+    objects.render = pass.wrapper;
+    this._pass = pass;
+  }
+
+  static _orderLabel(token, label) {
+    const objects = canvas.tokens?.objects;
+    if (!game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop") ||
+        !objects?.render || token.parent !== objects || label.parent !== token || !label.render) {
+      this._detach(token);
+      return;
+    }
+    if (this._pass?.objects !== objects) this._installPass(objects);
+    const pass = this._pass;
+    const old = this._labels.get(token);
+    if (old?.label === label && old.pass === pass) return;
+    this._detach(token);
+    const entry = { token, label, pass, original: label.render, own: Object.hasOwn(label, "render") };
+    entry.wrapper = function(renderer) {
+      if (entry.detached || !pass.active || pass.renderer !== renderer || token.parent !== objects ||
+          this.parent !== token || token.mask || token.filters?.length) {
+        return entry.original.call(this, renderer);
+      }
+      if (this.visible && this.renderable && this.worldAlpha > 0) pass.queue.push(entry);
+    };
+    label.render = entry.wrapper;
+    this._labels.set(token, entry);
+  }
+
 
   /**
    * `document.fonts` / 월드 설정에 들어간 패밀리 이름 앞뒤의 ASCII 따옴표 제거.
@@ -23,6 +320,49 @@ class NameplateManager {
     if (!s) return "";
     return s.replace(/^['"]+|['"]+$/g, "").trim();
   }
+  static _getCanvasTokens() {
+    return canvas?.tokens?.placeables ?? [];
+  }
+
+  static _isPixiTextLike(obj) {
+    if (!obj || typeof obj !== "object") return false;
+    if (obj.style === undefined) return false;
+    if ("text" in obj) return true;
+    const ctorName = String(obj.constructor?.name ?? "").toLowerCase();
+    return ctorName.includes("text");
+  }
+
+  static _findTextObjectInNameplate(nameplate) {
+    if (!nameplate || typeof nameplate !== "object") return null;
+
+    if (this._isPixiTextLike(nameplate)) return nameplate;
+    if (this._isPixiTextLike(nameplate.text)) return nameplate.text;
+    if (this._isPixiTextLike(nameplate._text)) return nameplate._text;
+    if (this._isPixiTextLike(nameplate.label)) return nameplate.label;
+    if (this._isPixiTextLike(nameplate._label)) return nameplate._label;
+
+    const children = Array.isArray(nameplate.children) ? nameplate.children : [];
+    for (const child of children) {
+      if (this._isPixiTextLike(child)) return child;
+      const nested = this._findTextObjectInNameplate(child);
+      if (nested) return nested;
+    }
+
+    // 일부 버전/모듈 조합에서는 nameplate 내부의 비열거 속성에 PreciseText가 들어갈 수 있다.
+    try {
+      for (const key of Object.keys(nameplate)) {
+        const prop = nameplate[key];
+        if (this._isPixiTextLike(prop)) return prop;
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
+  static _getNameplate(token) {
+    return token?.nameplate ?? token?._nameplate ?? null;
+  }
+
 
   /**
    * 모듈 초기화
@@ -36,22 +376,37 @@ class NameplateManager {
    * 모듈 설정 등록
    */
   static registerSettings() {
-    // 즉시 설정 등록하되, 폰트 목록은 나중에 업데이트
-    const initialFonts = {
-      'default': game.i18n.localize("LICHSOMA_NAMEPLATE.Font.Default")
-    };
+    // 기본 네임플레이트 폰트는 웹폰트 CSS 편집기로 관리한다.
+    game.settings.registerMenu(this.MODULE_ID, "nameplateWebfontCSSMenu", {
+      name: "LICHSOMA_NAMEPLATE.Settings.Font.Name",
+      label: "LICHSOMA_NAMEPLATE.Settings.WebfontCSS.EditButton",
+      hint: "LICHSOMA_NAMEPLATE.Settings.Font.Hint",
+      icon: "fas fa-font",
+      type: LichsomaNameplateWebfontCSSEditor,
+      restricted: true
+    });
 
-    const nameplateFontSetting = game.settings.register(this.MODULE_ID, "nameplateFont", {
-      name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.Font.Name"),
-      hint: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.Font.Hint"),
+    game.settings.register(this.MODULE_ID, "nameplateWebfontCSS", {
+      name: "LICHSOMA_NAMEPLATE.Settings.Font.Name",
+      hint: "LICHSOMA_NAMEPLATE.Settings.Font.Hint",
       scope: "world",
-      config: true,
+      config: false,
       type: String,
-      choices: initialFonts,
-      default: "default",
+      default: "",
       onChange: () => {
-        this.applyNameplateStyles();
+        this.applyWebfontCSS();
       }
+    });
+
+    // 2.0.3 이하의 월드 설정값을 보존한다. 새 UI에는 노출하지 않으며,
+    // 웹폰트 CSS가 비어 있을 때만 기존 Additional Fonts 선택을 폴백으로 사용한다.
+    game.settings.register(this.MODULE_ID, "nameplateFont", {
+      name: "LICHSOMA_NAMEPLATE.Settings.Font.LegacyName",
+      hint: "LICHSOMA_NAMEPLATE.Settings.Font.LegacyHint",
+      scope: "world",
+      config: false,
+      type: String,
+      default: "default"
     });
 
     game.settings.register(this.MODULE_ID, "nameplateFontSize", {
@@ -71,6 +426,7 @@ class NameplateManager {
       }
     });
 
+    // Let SettingsConfig finish saving all fields before it offers a reload.
     game.settings.register(this.MODULE_ID, "nameplateLineBreak", {
       name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.LineBreak.Name"),
       hint: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.LineBreak.Hint"),
@@ -78,11 +434,7 @@ class NameplateManager {
       config: true,
       type: Boolean,
       default: true,
-      requiresReload: true,
-      onChange: () => {
-        // 설정 변경을 즉시 반영하려면 전체 리로드가 가장 확실하고 코드가 깔끔하다.
-        foundry?.utils?.debouncedReload?.() ?? window.location.reload();
-      }
+      requiresReload: true
     });
 
     game.settings.register(this.MODULE_ID, "nameplateAlwaysOnTop", {
@@ -92,52 +444,11 @@ class NameplateManager {
       config: true,
       type: Boolean,
       default: true,
-      requiresReload: true,
-      onChange: () => {
-        foundry?.utils?.debouncedReload?.() ?? window.location.reload();
-      }
+      requiresReload: true
     });
 
     // Double Cross 3rd 시스템 전용 설정
     if (game.system.id === "dx3rd-fvtt") {
-      game.settings.register(this.MODULE_ID, "dx3rdFont100", {
-        name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font100.Name"),
-        hint: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font100.Hint"),
-        scope: "world",
-        config: true,
-        type: String,
-        choices: initialFonts,
-        default: "default",
-        onChange: () => {
-          this.applyNameplateStyles();
-        }
-      });
-
-      game.settings.register(this.MODULE_ID, "dx3rdFont160", {
-        name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font160.Name"),
-        hint: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font160.Hint"),
-        scope: "world",
-        config: true,
-        type: String,
-        choices: initialFonts,
-        default: "default",
-        onChange: () => {
-          this.applyNameplateStyles();
-        }
-      });
-
-      game.settings.register(this.MODULE_ID, "dx3rdFont220", {
-        name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font220.Name"),
-        hint: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.Font220.Hint"),
-        scope: "world",
-        config: true,
-        type: String,
-        choices: initialFonts,
-        default: "default",
-        onChange: () => {
-          this.applyNameplateStyles();
-        }
-      });
 
       game.settings.register(this.MODULE_ID, "dx3rdCodeNameDisplayMode", {
         name: game.i18n.localize("LICHSOMA_NAMEPLATE.Settings.DX3rd.CodeNameMode.Name"),
@@ -157,193 +468,95 @@ class NameplateManager {
         }
       });
     }
-
-    // 폰트가 로드될 때까지 기다린 후 폰트 목록 업데이트
-    this.waitForFontsAndUpdate();
   }
 
-  /**
-   * 폰트 로드 완료를 기다린 후 폰트 목록 업데이트
-   */
-  static waitForFontsAndUpdate() {
-    // document.fonts.ready를 사용하여 폰트 로드 완료 대기
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => {
-        // 폰트 로드 완료 후 약간의 딜레이를 두고 업데이트 (CONFIG.fontDefinitions 준비 대기)
-        setTimeout(() => {
-          this.updateFontChoices();
-        }, 500);
-      }).catch(() => {
-        // 폰트 API 실패 시 폴백으로 일정 시간 후 업데이트
-        setTimeout(() => {
-          this.updateFontChoices();
-        }, 1000);
-      });
-    } else {
-      // 폰트 API가 없는 경우 폴백
-      setTimeout(() => {
-        this.updateFontChoices();
-      }, 1000);
+  /** 입력된 웹폰트 CSS에서 실제 표시용 폰트 속성을 추출한다. */
+  static extractWebfontPresentation(css) {
+    return extractWebfontPresentation(css);
+  }
+
+  static extractFontFamilyFromCSS(css) {
+    return this.extractWebfontPresentation(css).family;
+  }
+
+  /** 웹폰트 CSS를 문서에 삽입하고 네임플레이트 폰트를 다시 적용한다. */
+  static applyWebfontCSS() {
+    let css = "";
+    try {
+      css = String(game.settings.get(this.MODULE_ID, "nameplateWebfontCSS") ?? "").trim();
+    } catch (_error) {
+      css = "";
     }
-    
-    // 최대 대기 시간 설정 (5초 후에는 강제로 업데이트)
-    setTimeout(() => {
-      this.updateFontChoices(true);
-    }, 5000);
-    
-    // 추가로 10초 후에도 한 번 더 업데이트 (늦게 로드되는 폰트 대응)
-    setTimeout(() => {
-      this.updateFontChoices(true);
-    }, 10000);
-  }
 
-  /**
-   * 폰트 선택 옵션 업데이트
-   * @param {boolean} force - true인 경우 강제로 업데이트 (플래그 무시)
-   */
-  static updateFontChoices(force = false) {
-    // 이미 업데이트된 경우 스킵 (중복 실행 방지) - force가 true면 무시
-    if (!force && this._fontChoicesUpdated) {
+    let style = document.getElementById(this.WEBFONT_STYLE_ID);
+    if (!css) {
+      style?.remove();
+      this._baseWebfontFamily = "";
+      this._baseWebfontProfile = { family: "", weight: "", style: "", variationSettings: "" };
+      this.applyNameplateStyles();
       return;
     }
 
-    try {
-      const availableFonts = this.getAvailableFonts();
-      
-      // 현재 선택된 폰트 값 가져오기
-      const rawFont = game.settings.get(this.MODULE_ID, "nameplateFont");
-      const currentFont = this._normalizeFontFamilyName(rawFont);
-      
-      // 현재 선택된 폰트가 새 목록에 없으면 추가
-      if (currentFont && currentFont !== 'default' && !availableFonts[currentFont]) {
-        availableFonts[currentFont] = currentFont;
-      }
-      
-      // 설정 메뉴에서 폰트 선택 옵션 업데이트
-      const setting = game.settings.settings.get(`${this.MODULE_ID}.nameplateFont`);
-      if (setting) {
-        setting.choices = availableFonts;
-        this._fontChoicesUpdated = true;
-      }
-
-      // DX3rd 시스템 전용 설정도 업데이트
-      if (game.system.id === "dx3rd-fvtt") {
-        const dx3rdSettings = [
-          `${this.MODULE_ID}.dx3rdFont100`,
-          `${this.MODULE_ID}.dx3rdFont160`,
-          `${this.MODULE_ID}.dx3rdFont220`
-        ];
-        
-        dx3rdSettings.forEach(settingKey => {
-          const dxSetting = game.settings.settings.get(settingKey);
-          if (dxSetting) {
-            // 각 DX3rd 설정의 현재 값도 확인하여 보존
-            const rawDxFont = game.settings.get(this.MODULE_ID, settingKey.split('.')[1]);
-            const currentDxFont = this._normalizeFontFamilyName(rawDxFont);
-            if (currentDxFont && currentDxFont !== 'default' && !availableFonts[currentDxFont]) {
-              availableFonts[currentDxFont] = currentDxFont;
-            }
-            dxSetting.choices = availableFonts;
-          }
-        });
-      }
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.FontChoicesUpdateFailed"), error);
+    if (!style) {
+      style = document.createElement("style");
+      style.id = this.WEBFONT_STYLE_ID;
+      style.type = "text/css";
+      document.head.appendChild(style);
     }
-  }
+    this._baseWebfontProfile = this.extractWebfontPresentation(css);
+    this._baseWebfontFamily = this._baseWebfontProfile.family;
+    const presentationCSS = buildNameplateWebfontPresentationCSS(this._baseWebfontProfile);
+    style.textContent = [css, presentationCSS].filter((part) => String(part ?? "").trim()).join("\n\n");
 
-  /**
-   * 폰트 목록 강제 업데이트 (외부 호출용)
-   * @param {boolean} force - true인 경우 강제로 업데이트
-   */
-  static _updateFontChoices(force = true) {
-    this.updateFontChoices(force);
-  }
-
-  /**
-   * 브라우저에서 사용 가능한 폰트 목록 가져오기
-   */
-  static getAvailableFonts() {
+    // @font-face 로딩 직후와 document.fonts 완료 후 모두 갱신해 캔버스 텍스트를 재측정한다.
+    this.applyNameplateStyles();
+    const refresh = () => this.applyNameplateStyles();
     try {
-      const loadedFonts = [];
-      
-      // document.fonts API 사용 (lichsoma-crosshair와 동일 방식)
+      document.fonts?.ready?.then(refresh).catch(() => {});
+    } catch (_error) {}
+
+  }
+
+  /** 기본 네임플레이트의 웹폰트 표시 속성을 반환한다. */
+  static getBaseNameplateFontProfile() {
+    let profile = this._baseWebfontProfile;
+    if (!profile?.family && !profile?.weight && !profile?.style && !profile?.variationSettings) {
       try {
-        if (document.fonts && document.fonts.forEach) {
-          document.fonts.forEach(font => {
-            const family = font.family;
-            if (family && typeof family === 'string') {
-              const n = this._normalizeFontFamilyName(family);
-              if (n) loadedFonts.push(n);
-            }
-          });
-        }
-      } catch (e) {
-        // document.fonts 접근 실패 (무시)
+        profile = this.extractWebfontPresentation(game.settings.get(this.MODULE_ID, "nameplateWebfontCSS"));
+      } catch (_error) {
+        profile = { family: "", weight: "", style: "", variationSettings: "" };
       }
-      
-      // 제외할 폰트들 (패턴 매칭)
-      const excludePatterns = [
-        'modesto condensed',
-        'modesto',
-        'amiri',
-        'signika',
-        'bruno ace',
-        'font awesome',
-        'fontawesome',
-        'fallback'
-      ];
-      
-      // 필터링 및 중복 제거
-      const filteredFonts = loadedFonts.filter(font => {
-        if (!font || typeof font !== 'string') return false;
-        const lowerFont = font.toLowerCase().trim();
-        return !excludePatterns.some(pattern => lowerFont.includes(pattern));
-      });
-      
-      const uniqueFonts = [...new Set(filteredFonts)];
-      
-      // 기본 폰트와 결합 (default는 항상 포함)
-      const allFonts = ['default', ...uniqueFonts.filter(f => f && f.trim() !== '' && f !== 'default')];
-      
-      // 폰트 정렬: default를 제외하고 한글, 영어, 숫자 순으로 정렬
-      const sortedFonts = allFonts.sort((a, b) => {
-        // default는 항상 맨 앞
-        if (a === 'default') return -1;
-        if (b === 'default') return 1;
-        
-        // 나머지는 localeCompare로 정렬 (한글, 영어, 숫자 순)
-        return a.localeCompare(b, ['ko', 'en'], { numeric: true, sensitivity: 'base' });
-      });
-      
-      // 선택 객체 생성
-      const fontChoices = {};
-      sortedFonts.forEach(font => {
-        if (font === 'default') {
-          fontChoices[font] = game.i18n.localize("LICHSOMA_NAMEPLATE.Font.Default");
-        } else {
-          fontChoices[font] = font;
-        }
-      });
-      
-      return fontChoices;
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.FontListFetchFailed"), error);
-      return {
-        'default': game.i18n.localize("LICHSOMA_NAMEPLATE.Font.Default"),
-        'Arial': 'Arial',
-        'Times New Roman': 'Times New Roman',
-        'Courier New': 'Courier New',
-        'Verdana': 'Verdana',
-        'Georgia': 'Georgia'
-      };
     }
+    return profile ?? { family: "", weight: "", style: "", variationSettings: "" };
+  }
+
+  /** 웹폰트가 비어 있을 때는 2.0.3 이하의 선택값을 폴백으로 보존한다. */
+  static getBaseNameplateFontFamily() {
+    const profile = this.getBaseNameplateFontProfile();
+    if (profile.family) return `${quoteWebfontFamily(profile.family)}, Arial, sans-serif`;
+
+    try {
+      const legacyFont = this._normalizeFontFamilyName(game.settings.get(this.MODULE_ID, "nameplateFont"));
+      if (legacyFont && legacyFont !== "default") {
+        return `"${legacyFont}", Arial, sans-serif`;
+      }
+    } catch (_error) {}
+
+    return "Arial, sans-serif";
   }
 
   /**
    * 준비 완료 시 실행
    */
   static ready() {
+    // 저장된 @font-face CSS를 먼저 삽입해 초기 토큰 렌더에도 적용한다.
+    this.applyWebfontCSS();
+    document.fonts?.addEventListener("loadingdone", event => {
+      const family = this._baseWebfontProfile.family;
+      if (family && event.fontfaces.some(face => this._normalizeFontFamilyName(face.family) === family))
+        this.applyNameplateStyles();
+    });
+
     // 모듈 API 노출 (외부에서 폰트 목록 업데이트 등 호출 가능)
     const module = game.modules.get(this.MODULE_ID);
     if (module) {
@@ -351,207 +564,51 @@ class NameplateManager {
         NameplateManager: this
       };
     }
-    
-    // 네임플레이트 생성 과정 패치 (초기 렌더링 시점에 스타일 적용)
-    this.patchNameplateCreation();
-    
-    // 초기 적용 (이미 패치되어 있지만 기존 토큰들을 위해)
-    setTimeout(() => {
-      this.applyNameplateStyles();
-    }, 1000);
-    
-    // 캔버스 준비 시 스타일 새로고침
-    Hooks.on("canvasReady", () => {
-      this.ensureOverlayContainer();
-      setTimeout(() => {
-        this.applyNameplateStyles();
-      }, 500);
-    });
-
-    // v14: 토큰이 처음 그려질 때도 반영
-    Hooks.on?.("drawToken", (token) => {
-      setTimeout(() => this.updateTokenNameplate(token), 0);
-    });
-    
-    // 설정 화면이 열릴 때 즉시 갱신 및 드롭다운 옵션 DOM 반영
-    Hooks.on('renderSettingsConfig', (app, html, data) => {
-      // Foundry 버전에 따라 data.namespace가 없을 수 있어, 실제 DOM에 이 모듈 select가 있는지로 판단한다.
-      try {
-        const root = html?.[0] ?? html;
-        const selects = root?.querySelectorAll?.(`select[name*='${this.MODULE_ID}']`);
-        if (!selects || selects.length === 0) return;
-
-        // 폰트 선택지 강제 갱신 (설정 화면 열 때마다)
-        this.updateFontChoices(true);
-
-        const choices = this.getAvailableFonts();
-        selects.forEach(select => {
-          const settingKey = select.name.replace(`${this.MODULE_ID}.`, '');
-          const current = game.settings.get(this.MODULE_ID, settingKey);
-          select.innerHTML = '';
-          Object.entries(choices).forEach(([value, label]) => {
-            const opt = document.createElement('option');
-            opt.value = value;
-            opt.textContent = label;
-            if (value === current) opt.selected = true;
-            select.appendChild(opt);
-          });
-        });
-      } catch (_) {}
-    });
-
-    // 토큰이 새로고침될 때 스타일 재적용
-    Hooks.on("refreshToken", (token) => {
-      setTimeout(() => {
+    Hooks.on("canvasReady", () => this.applyNameplateStyles());
+    Hooks.on("canvasTearDown", () => this._resetPass());
+    Hooks.on("drawToken", token => this.updateTokenNameplate(token));
+    Hooks.on("destroyToken", token => this._detach(token));
+    Hooks.on("refreshToken", (token, flags) => {
+      if (!flags || flags.refreshNameplate || flags.refresh || flags.redraw ||
+          (flags.refreshState && !this._labels.has(token) && game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop")))
         this.updateTokenNameplate(token);
-      }, 100);
     });
 
-    // 토큰이 생성될 때 스타일 적용
-    Hooks.on("createToken", (tokenDocument, options, userId) => {
-      setTimeout(() => {
-        const token = canvas.tokens.get(tokenDocument.id);
-        if (token) {
-          this.updateTokenNameplate(token);
-        }
-      }, 200);
+    if (game.system.id !== "dx3rd-fvtt") return;
+    Hooks.on("updateActor", (actor, changes) => {
+      if (changes.system?.codeName === undefined && !("system.codeName" in changes)) return;
+      for (const token of this._getCanvasTokens()) {
+        if (token.actor === actor) this.updateTokenNameplate(token);
+      }
     });
-
-    // 이름표가 렌더될 때 스타일 적용
-    Hooks.on("controlToken", (token, controlled) => {
-      setTimeout(() => {
-        this.updateTokenNameplate(token);
-      }, 100);
+    // Combat updates reuse the existing style and only change differing text.
+    const refreshCombat = () => {
+      if (game.settings.get(this.MODULE_ID, "dx3rdCodeNameDisplayMode") !== "combat") return;
+      for (const token of this._getCanvasTokens()) this.updateTokenNameplate(token);
+    };
+    for (const hook of ["combatStart", "createCombatant", "updateCombatant", "deleteCombatant", "deleteCombat"])
+      Hooks.on(hook, refreshCombat);
+    Hooks.on("updateCombat", (_combat, changes) => {
+      if ("round" in changes || "active" in changes || "started" in changes) refreshCombat();
     });
-
-    // 토큰이 업데이트될 때
-    Hooks.on("updateToken", (tokenDocument, changes, options, userId) => {
-      setTimeout(() => {
-        const token = canvas.tokens.get(tokenDocument.id);
-        if (token) {
-          this.updateTokenNameplate(token);
-        }
-      }, 100);
-    });
-
-    // 이름표 표시/숨김 상태 변경 시
-    Hooks.on("toggleTokenHUD", (hud, token, html) => {
-      setTimeout(() => {
-        this.updateTokenNameplate(token);
-      }, 50);
-    });
-
-    // DX3rd 시스템: Actor 업데이트 시 침식률 변경 감지
-    if (game.system.id === "dx3rd-fvtt") {
-      Hooks.on("updateActor", (actor, changes, options, userId) => {
-        // 침식률이 변경되었는지 확인
-        if (changes.system?.attributes?.encroachment?.value !== undefined) {
-          // 해당 액터의 토큰들을 모두 업데이트
-          setTimeout(() => {
-            if (canvas.tokens) {
-              canvas.tokens.placeables.forEach(token => {
-                if (token.actor?.id === actor.id) {
-                  this.updateTokenNameplate(token);
-                }
-              });
-            }
-          }, 100);
-        }
-      });
-    }
-
-    // dx3rd-fvtt: 전투 상태 변화에 따라 코드네임 표시 조건이 달라지므로 즉시 갱신
-    if (game.system.id === "dx3rd-fvtt") {
-      const refreshAfterCombatChange = () => {
-        // 토큰이 선택된 상태에서도 바로 반영되도록 전체 토큰에 대해 재적용
-        setTimeout(() => this.applyNameplateStyles(), 0);
-      };
-
-      Hooks.on?.("combatStart", refreshAfterCombatChange);
-      Hooks.on?.("updateCombat", (combat, changes) => {
-        if (changes?.round !== undefined || changes?.turn !== undefined || changes?.started !== undefined) {
-          refreshAfterCombatChange();
-        }
-      });
-      Hooks.on?.("createCombatant", refreshAfterCombatChange);
-      Hooks.on?.("updateCombatant", refreshAfterCombatChange);
-      Hooks.on?.("deleteCombatant", refreshAfterCombatChange);
-      Hooks.on?.("deleteCombat", refreshAfterCombatChange);
-    }
   }
 
-  /**
-   * 네임플레이트 생성 과정 패치 (초기 렌더링 시점에 스타일 적용)
-   */
-  static patchNameplateCreation() {
-    try {
-      const TokenClass = CONFIG.Token?.objectClass;
-      if (!TokenClass || !TokenClass.prototype) {
-        console.warn(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.TokenClassNotFound"));
-        return;
-      }
-
-      // Foundry 버전에 따라 네임플레이트 생성/갱신 메서드명이 바뀔 수 있어,
-      // 존재하는 후보 중 하나를 찾아 "호출 직후 스타일 적용"을 주입한다.
-      const candidates = ["_refreshNameplate", "_drawNameplate", "refresh"];
-      const self = this;
-
-      const patchAfter = (methodName) => {
-        const original = TokenClass.prototype[methodName];
-        if (typeof original !== "function") return false;
-        if (original._lichsomaPatched) return true;
-
-        TokenClass.prototype[methodName] = function (...args) {
-          const result = original.apply(this, args);
-          try {
-            if (this?.nameplate) self.updateTokenNameplate(this);
-          } catch (e) {
-            // noop
-          }
-          return result;
-        };
-
-        TokenClass.prototype[methodName]._lichsomaPatched = true;
-        self._patchedNameplateMethod = methodName;
-        return true;
-      };
-
-      let patched = false;
-      for (const methodName of candidates) {
-        patched = patchAfter(methodName);
-        if (patched) break;
-      }
-
-      if (!patched) {
-        console.warn(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.NameplatePatchTargetNotFound"));
-      }
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.NameplatePatchFailed"), error);
-    }
-  }
 
   /**
    * 폰트 설정 가져오기 (공통 로직)
    */
   static getFontSettings(token) {
-    let selectedFont = game.settings.get(this.MODULE_ID, "nameplateFont");
     const fontSize = game.settings.get(this.MODULE_ID, "nameplateFontSize");
-    
-    // DX3rd 시스템: 침식률에 따라 폰트 자동 변경
-    if (game.system.id === "dx3rd-fvtt") {
-      const dx3rdFont = this.getDX3rdFontByEncroachment(token);
-      if (dx3rdFont) {
-        selectedFont = dx3rdFont;
-      }
-    }
-    
-    // 폰트 설정
-    let fontFamily = "Arial, sans-serif";
-    if (selectedFont !== 'default') {
-      fontFamily = `"${selectedFont}", Arial, sans-serif`;
-    }
+    const profile = this.getBaseNameplateFontProfile();
+    const fontFamily = this.getBaseNameplateFontFamily();
 
-    return { fontFamily, fontSize };
+    return {
+      fontFamily,
+      fontSize,
+      fontWeight: profile.weight,
+      fontStyle: profile.style,
+      fontVariationSettings: profile.variationSettings
+    };
   }
 
   /**
@@ -572,50 +629,10 @@ class NameplateManager {
   static applyNameplateStyles() {
     if (!canvas?.tokens) return;
 
-    canvas.tokens.placeables.forEach(token => {
+    this._fontSettings = this.getFontSettings();
+    this._getCanvasTokens().forEach(token => {
       this.updateTokenNameplate(token);
     });
-  }
-
-  /**
-   * DX3rd 침식률에 따른 폰트 결정
-   */
-  static getDX3rdFontByEncroachment(token) {
-    if (game.system.id !== "dx3rd-fvtt") {
-      return null;
-    }
-
-    // 토큰의 액터에서 침식률 가져오기
-    const actor = token.actor;
-    if (!actor || actor.system?.attributes?.encroachment?.value === undefined) {
-      return null;
-    }
-
-    const encroachment = actor.system.attributes.encroachment.value;
-
-    // 침식률 범위에 따라 폰트 결정 (높은 것부터 체크)
-    if (encroachment >= 220) {
-      const font = game.settings.get(this.MODULE_ID, "dx3rdFont220");
-      if (font && font !== "default") {
-        return font;
-      }
-    }
-    
-    if (encroachment >= 160) {
-      const font = game.settings.get(this.MODULE_ID, "dx3rdFont160");
-      if (font && font !== "default") {
-        return font;
-      }
-    }
-    
-    if (encroachment >= 100) {
-      const font = game.settings.get(this.MODULE_ID, "dx3rdFont100");
-      if (font && font !== "default") {
-        return font;
-      }
-    }
-
-    return null;
   }
 
   /**
@@ -625,11 +642,15 @@ class NameplateManager {
     if (!token) return;
 
     try {
-      const { fontFamily, fontSize } = this.getFontSettings(token);
+      const { fontFamily, fontSize, fontWeight, fontStyle, fontVariationSettings } = this._fontSettings ??= this.getFontSettings(token);
       const processedName = this.getTokenNameplateText(token);
 
       // FoundryVTT의 토큰 이름표 구조에 맞게 스타일 적용
-      this.applyNameplateStylesToToken(token, fontFamily, fontSize, processedName);
+      this.applyNameplateStylesToToken(token, fontFamily, fontSize, processedName, {
+        fontWeight,
+        fontStyle,
+        fontVariationSettings
+      });
 
     } catch (error) {
       console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.TokenNameplateUpdateFailed"), error);
@@ -680,159 +701,6 @@ class NameplateManager {
   }
 
   /**
-   * 이름표를 최상단으로 분리 표시하기 위한 컨테이너 확보
-   * - 토큰 이동/줌/팬에 좌표가 안정적으로 따라오려면 canvas.stage(캔버스 변환을 공유) 쪽에 붙이는 편이 안전하다.
-   */
-  static ensureOverlayContainer() {
-    try {
-      const parent = canvas?.stage;
-      if (!parent) return null;
-      if (this._nameplateOverlay && !this._nameplateOverlay.destroyed) return this._nameplateOverlay;
-
-      const c = new PIXI.Container();
-      c.name = "lichsoma-nameplate-overlay";
-      c.sortableChildren = true;
-      c.zIndex = 999999;
-      c.eventMode = "none";
-
-      // stage가 sortableChildren=false 인 경우 대비
-      parent.sortableChildren = true;
-      parent.addChild(c);
-      this._nameplateOverlay = c;
-
-      // 매 프레임 오버레이 위치 갱신(이동/드래그 시 잔상 방지)
-      this._startOverlayTicker();
-      return c;
-    } catch (e) {
-      console.warn(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.OverlayContainerCreateFailed"), e);
-      return null;
-    }
-  }
-
-  static _startOverlayTicker() {
-    try {
-      if (!canvas?.app?.ticker) return;
-      if (this._overlayTickerFn) return;
-
-      this._overlayTickerFn = () => {
-        try {
-          if (!canvas?.tokens) return;
-          const enabled = game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop");
-          if (!enabled) return;
-
-          // 현재 캔버스에 없는 토큰은 정리
-          const alive = new Set(canvas.tokens.placeables.map(t => t?.id).filter(Boolean));
-          for (const [tokenId, txt] of this._overlayTextByTokenId.entries()) {
-            if (!alive.has(tokenId) || txt?.destroyed) {
-              try { txt?.parent?.removeChild(txt); } catch (_) {}
-              this._overlayTextByTokenId.delete(tokenId);
-            }
-          }
-
-          // 보이는 토큰들 위치 갱신
-          for (const token of canvas.tokens.placeables) {
-            if (!token?.id) continue;
-            this.placeNameplateOnTop(token);
-          }
-        } catch (_) {}
-      };
-
-      canvas.app.ticker.add(this._overlayTickerFn);
-    } catch (e) {
-      console.warn(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.OverlayTickerStartFailed"), e);
-    }
-  }
-
-  /**
-   * alwaysOnTop: 오버레이 복제 텍스트의 좌표를 토큰에 맞춰 갱신한다.
-   */
-  static placeNameplateOnTop(token) {
-    try {
-      const enabled = game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop");
-      if (!enabled) return;
-
-      const overlay = this.ensureOverlayContainer();
-      if (!overlay) return;
-
-      const tokenId = token.id;
-      const txt = this._overlayTextByTokenId.get(tokenId);
-      if (!txt) return;
-
-      const np = token?.nameplate;
-      if (!np) return;
-
-      // 오프셋(토큰 로컬 좌표의 nameplate 위치)을 저장해두고, 이후엔 token 기준으로 전역좌표를 계산한다.
-      const dataKey = "__lichsomaNameplateOffset";
-      const deferKey = "__lichsomaOverlayZeroDefer";
-
-      // 매번 최신 nameplate.position으로 갱신 (신규 토큰 첫 프레임은 (0,0)일 수 있음)
-      const ox = np.position?.x ?? 0;
-      const oy = np.position?.y ?? 0;
-      token[dataKey] = { x: ox, y: oy };
-      if (ox === 0 && oy === 0) {
-        const n = (token[deferKey] ?? 0) + 1;
-        token[deferKey] = n;
-        if (n < 20) return;
-      } else {
-        token[deferKey] = 0;
-      }
-
-      const offset = token[dataKey];
-      if (!offset || typeof offset.x !== "number" || typeof offset.y !== "number") return;
-
-      // token 로컬 오프셋 -> 캔버스 전역좌표 -> overlay 로컬좌표
-      const global = token.toGlobal?.(new PIXI.Point(offset.x, offset.y));
-      if (!global) return;
-
-      if (txt.parent !== overlay) overlay.addChild(txt);
-
-      const local = overlay.toLocal(global);
-      txt.position.set(local.x, local.y);
-      txt.zIndex = 999999;
-      txt.visible = token.visible;
-      txt.alpha = token.alpha ?? 1;
-    } catch (e) {
-      // noop
-    }
-  }
-
-  static _syncOverlayText(token, processedText, textStyle) {
-    try {
-      const enabled = game.settings.get(this.MODULE_ID, "nameplateAlwaysOnTop");
-      if (!enabled) return;
-
-      const overlay = this.ensureOverlayContainer();
-      if (!overlay) return;
-
-      const tokenId = token?.id;
-      if (!tokenId) return;
-
-      // 원본 nameplate는 토큰에 두고 숨김 (Foundry 내부 갱신과 충돌 방지)
-      if (token?.nameplate) {
-        token.nameplate.renderable = false;
-        token.nameplate.visible = false;
-      }
-
-      let txt = this._overlayTextByTokenId.get(tokenId);
-      if (!txt || txt.destroyed) {
-        txt = new PIXI.Text("", textStyle);
-        if (txt.anchor?.set) txt.anchor.set(0.5);
-        txt.zIndex = 999999;
-        txt.eventMode = "none";
-        overlay.addChild(txt);
-        this._overlayTextByTokenId.set(tokenId, txt);
-      }
-
-      // 스타일/텍스트 동기화
-      if (textStyle) txt.style = textStyle;
-      txt.text = String(processedText ?? '').replace(/<br>/g, '\n');
-
-      // 위치 갱신
-      this.placeNameplateOnTop(token);
-    } catch (_) {}
-  }
-
-  /**
    * 토큰 이름 처리 (중간 공백을 <br>로 변환)
    */
   static processTokenName(name) {
@@ -851,248 +719,31 @@ class NameplateManager {
     if (words.length <= 1) return name;
     return words.join('<br>');
   }
+  static applyNameplateStylesToToken(token, fontFamily, fontSize, processedName, presentation = {}) {
+    const label = this._getNameplate(token);
+    if (!label || label.destroyed || token.destroyed || token.isPreview) return;
+    const text = this._findTextObjectInNameplate(label);
+    if (!text?.style) return;
+    this._orderLabel(token, label);
 
-  /**
-   * 토큰에 이름표 스타일 적용
-   */
-  static applyNameplateStylesToToken(token, fontFamily, fontSize, processedName) {
-    try {
-      // 토큰 이름표가 없는 경우 재시도
-      if (!token.nameplate) {
-        setTimeout(() => {
-          this.updateTokenNameplate(token);
-        }, 200);
-        return;
+    // Keep Foundry's stroke, fill and other base metrics. Avoid cloning styles
+    // when a combat or actor update only changes the displayed text.
+    const previous = this._styles.get(text);
+    const same = previous?.applied === text.style;
+    if (!same || previous.settings !== this._fontSettings) {
+      const base = same ? previous.base : text.style;
+      const style = base.clone?.() ?? { ...base };
+      Object.assign(style, { fontFamily, fontSize, align: "center", wordWrap: false, breakWords: false });
+      for (const key of ["fontWeight", "fontStyle", "fontVariationSettings"]) {
+        if (presentation[key]) style[key] = presentation[key];
       }
-
-      const nameplate = token.nameplate;
-      
-      // FoundryVTT v13에서 토큰 이름표 구조 파악
-      let textObject = null;
-      
-      // 방법 1: 직접적인 text 속성 확인 (PIXI Text 객체인지 확인)
-      if (nameplate.text && typeof nameplate.text === 'object' && nameplate.text.style !== undefined) {
-        textObject = nameplate.text;
-      }
-      
-      // 방법 2: children에서 텍스트 객체 찾기
-      if (!textObject && nameplate.children && nameplate.children.length > 0) {
-        for (let child of nameplate.children) {
-          if (typeof child === 'object' && child.style !== undefined) {
-            textObject = child;
-            break;
-          }
-        }
-      }
-      
-      // 방법 3: _text 속성 확인 (일부 버전에서 사용)
-      if (!textObject && nameplate._text && typeof nameplate._text === 'object' && nameplate._text.style !== undefined) {
-        textObject = nameplate._text;
-      }
-      
-      // 방법 4: 이름표 객체 자체가 텍스트인 경우 확인
-      if (!textObject && typeof nameplate === 'object' && nameplate.style !== undefined) {
-        textObject = nameplate;
-      }
-      
-      // 방법 5: 모든 속성을 검사해서 PIXI Text 객체 찾기
-      if (!textObject) {
-        for (let key in nameplate) {
-          if (nameplate.hasOwnProperty(key)) {
-            const prop = nameplate[key];
-            if (typeof prop === 'object' && prop !== null && prop.style !== undefined) {
-              // PIXI Text 객체인지 확인
-              if (prop.constructor && prop.constructor.name === 'Text') {
-                textObject = prop;
-                break;
-              }
-            }
-          }
-        }
-      }
-
-      // PIXI Text 객체인지 최종 확인
-      if (textObject && typeof textObject === 'object' && textObject.style !== undefined && typeof textObject.style === 'object') {
-        
-        try {
-          // 기존 스타일 복사
-          const currentStyle = textObject.style;
-          const styleProps = {};
-          
-          // 기존 스타일의 모든 속성을 복사
-          if (currentStyle && typeof currentStyle === 'object') {
-            Object.keys(currentStyle).forEach(key => {
-              if (currentStyle[key] !== undefined) {
-                styleProps[key] = currentStyle[key];
-              }
-            });
-          }
-          
-          // 새로운 스타일 속성 적용
-          styleProps.fontFamily = fontFamily;
-          styleProps.fontSize = fontSize;
-          styleProps.align = 'center';
-          styleProps.wordWrap = false;
-          styleProps.breakWords = false;
-          this._applyPixiNameplateLineMetrics(styleProps, fontSize);
-          
-          // 새로운 스타일 생성 및 적용
-          const newStyle = new PIXI.TextStyle(styleProps);
-          textObject.style = newStyle;
-          
-          // 텍스트 내용 업데이트 - codeName/개행 등 모든 경우를 반영
-          const processedText = String(processedName ?? '').replace(/<br>/g, '\n');
-          if (typeof textObject.text === 'string' || textObject.text === undefined) {
-            textObject.text = processedText;
-          }
-          // PIXI 내부 TextMetrics 캔버스가 준비되지 않은 타이밍에 updateText(true)를 호출하면
-          // getContext null로 예외가 날 수 있어, 강제 호출은 피하고 다음 렌더에서 갱신되게 둔다.
-          if (textObject.dirty !== undefined) textObject.dirty = true;
-
-          // alwaysOnTop: 오버레이 복제 텍스트에 동일한 내용/스타일 반영
-          this._syncOverlayText(token, processedName, newStyle);
-        } catch (styleError) {
-          console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.StyleApplyFailed"), styleError);
-        }
-      }
-
-      // alwaysOnTop를 켰다면 placeNameplateOnTop는 ticker에서 계속 호출됨
-
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.NameplateStyleApplyFailed"), error, token);
+      this._applyPixiNameplateLineMetrics(style, fontSize);
+      text.style = style;
+      text.dirty = true;
+      this._styles.set(text, { base, applied: text.style, settings: this._fontSettings });
     }
-  }
-
-  /**
-   * CSS를 통한 스타일 오버라이드 적용
-   */
-  static applyCSSOverride(token, fontFamily, fontSize, processedName) {
-    try {
-      // 토큰 ID와 데이터 속성 확인
-      const tokenId = token.id || token._id;
-      
-      if (!tokenId) {
-        return;
-      }
-      
-      // 기존 스타일 제거
-      const existingStyle = document.getElementById(`lichsoma-style-${tokenId}`);
-      if (existingStyle) {
-        existingStyle.remove();
-      }
-      
-      // 새로운 스타일 생성 (더 강력한 셀렉터 사용)
-      const style = document.createElement('style');
-      style.id = `lichsoma-style-${tokenId}`;
-      
-      // 안전한 CSS 생성 (문자열 이스케이프)
-      const safeFontFamily = fontFamily.replace(/"/g, '\\"');
-      const safeTokenId = String(tokenId).replace(/"/g, '\\"');
-      
-      style.textContent = `
-        /* 토큰 이름표 스타일 오버라이드 */
-        [data-token-id="${safeTokenId}"] .nameplate,
-        #board [data-token-id="${safeTokenId}"] .nameplate,
-        #canvas [data-token-id="${safeTokenId}"] .nameplate {
-          font-family: "${safeFontFamily}" !important;
-          font-size: ${fontSize}px !important;
-          text-align: center !important;
-        }
-        
-        [data-token-id="${safeTokenId}"] .nameplate text,
-        #board [data-token-id="${safeTokenId}"] .nameplate text,
-        #canvas [data-token-id="${safeTokenId}"] .nameplate text {
-          font-family: "${safeFontFamily}" !important;
-          font-size: ${fontSize}px !important;
-          text-anchor: middle !important;
-          dominant-baseline: middle !important;
-        }
-        
-        /* FoundryVTT v13의 새로운 구조 대응 */
-        .token[id*="${safeTokenId}"] .nameplate,
-        .token[data-token-id="${safeTokenId}"] .nameplate {
-          font-family: "${safeFontFamily}" !important;
-          font-size: ${fontSize}px !important;
-          text-align: center !important;
-        }
-      `;
-      
-      document.head.appendChild(style);
-      
-      // 토큰 이름표 텍스트 내용도 업데이트 (개행 처리)
-      if (processedName) {
-        this.updateTokenNameText(token, processedName);
-      }
-      
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.CssOverrideFailed"), error);
-    }
-  }
-
-  /**
-   * 토큰 이름 텍스트 내용 업데이트 (개행 처리)
-   */
-  static updateTokenNameText(token, processedName) {
-    try {
-      // 처리된 이름이 원본과 다른 경우
-      if (processedName !== token.name && processedName.includes('<br>')) {
-        // DOM 요소에서 텍스트 직접 업데이트 시도
-        setTimeout(() => {
-          const tokenElement = token.element;
-          if (tokenElement) {
-            const nameplateElements = tokenElement.querySelectorAll('.nameplate, [nameplate]');
-            nameplateElements.forEach(element => {
-              // SVG text 요소들 찾기
-              const textElements = element.querySelectorAll('text, tspan');
-              textElements.forEach(textEl => {
-                if (textEl.textContent === token.name && processedName.includes('<br>')) {
-                  const newText = processedName.replace(/<br>/g, '\n');
-                  textEl.textContent = newText;
-                }
-              });
-            });
-          }
-        }, 100);
-      }
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.TokenNameTextUpdateFailed"), error);
-    }
-  }
-
-  /**
-   * DOM 요소에 스타일 적용 (백업 방법)
-   */
-  static applyDOMStyles(token, fontFamily, fontSize, processedName) {
-    try {
-      // 토큰의 DOM 요소 찾기
-      const tokenElement = token.element;
-      if (tokenElement) {
-        // 이름표 관련 DOM 요소 찾기
-        const nameplateElements = tokenElement.querySelectorAll('.nameplate, [class*="nameplate"]');
-        
-        nameplateElements.forEach(element => {
-          // CSS 스타일 적용
-          element.style.fontFamily = fontFamily;
-          element.style.fontSize = `${fontSize}px`;
-          element.style.textAlign = 'center';
-          
-          // HTML 내용 업데이트 (개행 처리)
-          if (processedName.includes('<br>')) {
-            element.innerHTML = processedName;
-          }
-        });
-
-        // PIXI 컨테이너 내부의 텍스트 요소도 처리
-        const textElements = tokenElement.querySelectorAll('text, [class*="text"]');
-        textElements.forEach(element => {
-          element.style.fontFamily = fontFamily;
-          element.style.fontSize = `${fontSize}px`;
-          element.style.textAlign = 'center';
-        });
-      }
-    } catch (error) {
-      console.error(game.i18n.localize("LICHSOMA_NAMEPLATE.Log.DomStyleApplyFailed"), error);
-    }
+    const value = String(processedName ?? "").replace(/<br>/g, "\n");
+    if (text.text !== value) text.text = value;
   }
 }
 

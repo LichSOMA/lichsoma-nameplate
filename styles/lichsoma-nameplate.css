@@ -114,3 +114,56 @@
   dominant-baseline: central !important;
   line-height: 1.2rem !important;
 }
+
+
+/* Webfont CSS editor */
+.lichsoma-nameplate-css-editor .lichsoma-nameplate-css-editor-form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 0;
+}
+
+.lichsoma-nameplate-css-editor .lichsoma-nameplate-css-editor-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lichsoma-nameplate-css-editor .lichsoma-nameplate-css-editor-main label {
+  margin-bottom: 0.35rem;
+  font-weight: 700;
+}
+
+.lichsoma-nameplate-css-editor textarea[name="css"] {
+  flex: 1 1 auto;
+  min-height: 400px;
+  resize: none;
+  font-family: "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.lichsoma-nameplate-css-editor .CodeMirror {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 400px;
+  font-size: 13px;
+  border: 1px solid var(--color-border-light-2);
+  border-radius: 3px;
+}
+
+.lichsoma-nameplate-css-editor .lichsoma-nameplate-css-editor-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--color-border-light-2);
+}
+
+.lichsoma-nameplate-css-editor .lichsoma-nameplate-css-editor-actions button {
+  flex: 1 1 0;
+}
